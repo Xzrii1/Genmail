@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Temp Mail Web — Vercel</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #0a0a0f; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; padding: 20px; }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { text-align: center; color: #00c8ff; margin-bottom: 20px; }
+    .card { background: #1a1a2e; border-radius: 12px; padding: 20px; margin-bottom: 20px; border: 1px solid #2a2a4a; }
+    input, button { padding: 10px 16px; border-radius: 8px; border: none; font-size: 14px; }
+    input { background: #252540; color: #fff; width: 70%; margin-right: 10px; }
+    button { background: #00c8ff; color: #0a0a0f; font-weight: bold; cursor: pointer; transition: 0.3s; }
+    button:hover { background: #00a0cc; transform: scale(1.02); }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .msg-list { max-height: 300px; overflow-y: auto; margin-top: 10px; }
+    .msg-item { background: #12121c; padding: 10px; border-radius: 8px; margin-bottom: 6px; border-left: 3px solid #00c8ff; cursor: pointer; transition: 0.2s; }
+    .msg-item:hover { background: #1a1a30; }
+    .msg-item .from { font-weight: bold; color: #00c8ff; }
+    .msg-item .subject { color: #ccc; }
+    .msg-item .date { color: #777; font-size: 12px; float: right; }
+    .detail-box { background: #12121c; padding: 15px; border-radius: 8px; margin-top: 10px; white-space: pre-wrap; word-break: break-all; max-height: 300px; overflow-y: auto; font-size: 14px; }
+    .otp { background: #00c8ff22; border: 1px solid #00c8ff; padding: 10px; border-radius: 8px; color: #00c8ff; font-weight: bold; font-size: 1.2em; margin: 10px 0; }
+    .link { color: #00c8ff; text-decoration: underline; word-break: break-all; }
+    .badge { background: #00c8ff; color: #0a0a0f; padding: 2px 10px; border-radius: 20px; font-size: 12px; margin-left: 10px; }
+    #status { margin: 10px 0; color: #aaa; font-size: 13px; }
+    .hidden { display: none; }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: #0a0a0f; }
+    ::-webkit-scrollbar-thumb { background: #2a2a4a; border-radius: 10px; }
+    .live-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #4caf50; margin-right: 6px; animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>📧 Temp Mail Web <span style="font-size:14px;color:#888;">(Vercel)</span></h1>
+
+    <div class="card">
+      <div class="row">
+        <input type="text" id="username" placeholder="Username (optional)" value="">
+        <button id="genBtn">🔑 Generate Email</button>
+      </div>
+      <div id="emailDisplay" class="otp" style="display:none; margin-top:10px;"></div>
+      <button id="checkBtn" class="hidden" style="margin-top:10px;">📥 Check Inbox</button>
+    </div>
+
+    <div class="card" id="inboxCard">
+      <h3>Inbox <span id="msgCount" class="badge">0</span> <span class="live-dot" id="liveDot"></span></h3>
+      <div id="status">Belum ada email.</div>
+      <div id="msgList" class="msg-list"></div>
+    </div>
+
+    <div class="card hidden" id="detailCard">
+      <h3>📄 Detail Pesan</h3>
+      <div id="detailContent"></div>
+    </div>
+  </div>
+
+  <script>
+    let currentEmail = '';
+    let pollInterval = null;
+
+    const genBtn = document.getElementById('genBtn');
+    const usernameInput = document.getElementById('username');
+    const emailDisplay = document.getElementById('emailDisplay');
+    const checkBtn = document.getElementById('checkBtn');
+    const msgList = document.getElementById('msgList');
+    const msgCount = document.getElementById('msgCount');
+    const statusDiv = document.getElementById('status');
+    const detailCard = document.getElementById('detailCard');
+    const detailContent = document.getElementById('detailContent');
+    const liveDot = document.getElementById('liveDot');
+
+    genBtn.addEventListener('click', async () => {
+      const username = usernameInput.value.trim();
+      const res = await fetch(`/api/generate?username=${encodeURIComponent(username)}`);
+      const data = await res.json();
+      if (data.success) {
+        currentEmail = data.email;
+        emailDisplay.textContent = `📬 ${currentEmail}`;
+        emailDisplay.style.display = 'block';
+        checkBtn.classList.remove('hidden');
+        msgList.innerHTML = '';
+        msgCount.textContent = '0';
+        detailCard.classList.add('hidden');
+        statusDiv.textContent = '📡 Polling aktif — menunggu email baru...';
+        // stop old polling
+        if (pollInterval) clearInterval(pollInterval);
+        // start polling every 5 seconds
+        pollInterval = setInterval(checkInbox, 5000);
+        // immediate check
+        checkInbox();
+      } else {
+        alert('Error: ' + data.error);
+      }
+    });
+
+    async function checkInbox() {
+      if (!currentEmail) return;
+      try {
+        const res = await fetch('/api/inbox', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: currentEmail })
+        });
+        const data = await res.json();
+        if (data.success) {
+          const inbox = data.data;
+          const prevCount = parseInt(msgCount.textContent);
+          msgCount.textContent = inbox.total;
+          if (inbox.messages.length === 0) {
+            msgList.innerHTML = '<div class="msg-item" style="border-left-color:#777;">📭 Tidak ada pesan.</div>';
+          } else {
+            msgList.innerHTML = inbox.messages.map((msg, idx) => `
+              <div class="msg-item" data-link="${msg.link}" data-email="${currentEmail}" data-idx="${idx}">
+                <span class="from">${msg.from || 'Pengirim'}</span>
+                <span class="subject">${msg.subject || '(tanpa subjek)'}</span>
+                <span class="date">${msg.date || ''}</span>
+              </div>
+            `).join('');
+            // attach click listeners
+            document.querySelectorAll('.msg-item').forEach(el => {
+              el.addEventListener('click', async () => {
+                const link = el.dataset.link;
+                const email = el.dataset.email;
+                if (!link) return;
+                statusDiv.textContent = '⏳ Membaca pesan...';
+                const res2 = await fetch('/api/read', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ email, link })
+                });
+                const data2 = await res2.json();
+                if (data2.success) {
+                  const msg = data2.data;
+                  detailCard.classList.remove('hidden');
+                  let html = `<div><strong>Dari:</strong> ${msg.from || '-'}</div>`;
+                  html += `<div><strong>Subjek:</strong> ${msg.subject || '-'}</div>`;
+                  html += `<div><strong>Tanggal:</strong> ${msg.date || '-'}</div>`;
+                  if (msg.otp) html += `<div class="otp">🔑 OTP: ${msg.otp}</div>`;
+                  if (msg.verification_link) html += `<div><strong>Link Verifikasi:</strong> <a href="${msg.verification_link}" target="_blank" class="link">${msg.verification_link}</a></div>`;
+                  html += `<div class="detail-box">${msg.body || '(Konten kosong)'}</div>`;
+                  detailContent.innerHTML = html;
+                  statusDiv.textContent = '✅ Pesan dibaca.';
+                } else {
+                  alert('Gagal baca pesan: ' + data2.error);
+                }
+              });
+            });
+          }
+          if (inbox.total > prevCount) {
+            statusDiv.textContent = `📨 ${inbox.total - prevCount} email baru!`;
+            setTimeout(() => { statusDiv.textContent = `📬 ${inbox.total} pesan.`; }, 3000);
+          } else {
+            statusDiv.textContent = `📬 ${inbox.total} pesan.`;
+          }
+        } else {
+          // silent fail
+        }
+      } catch (_) {}
+    }
+
+    // auto generate on load
+    window.onload = () => genBtn.click();
+  </script>
+</body>
+</html>
